@@ -11,9 +11,9 @@ import pandas as pd
 import snowflake.connector
 from snowflake.connector.pandas_tools import write_pandas
 
-CONN_NAME = os.getenv("SNOWFLAKE_CONNECTION_NAME") or "DEMO_MQUARFOT"
-DATABASE = "MKC_CUSTOMER_360"
-WAREHOUSE = "MKC_TRANSFORM_WH"
+CONN_NAME = os.getenv("SNOWFLAKE_CONNECTION_NAME") or "my_connection"
+DATABASE = os.getenv("MKC_DATABASE") or "MKC_CUSTOMER_360"
+WAREHOUSE = os.getenv("MKC_WAREHOUSE") or "MKC_TRANSFORM_WH"
 SCHEMA = "RAW_CONTENT"
 TABLE = "WEBSITE_CONTENT"
 MAX_CHUNK_WORDS = 400

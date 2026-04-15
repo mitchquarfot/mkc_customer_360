@@ -1,7 +1,10 @@
 -- ============================================================
 -- MKC Customer 360 - Staging Views
 -- ============================================================
-USE DATABASE MKC_CUSTOMER_360;
+-- CONFIG: Replace MY_DATABASE with your database name before running.
+-- ============================================================
+
+USE DATABASE MY_DATABASE;   -- replace with your database name (default: MKC_CUSTOMER_360)
 USE SCHEMA STAGING;
 
 -- ─────────────────────────────────────────────

@@ -1,16 +1,20 @@
 -- ============================================================
 -- MKC Customer 360 - Dynamic Table Pipeline
 -- ============================================================
-USE DATABASE MKC_CUSTOMER_360;
+-- CONFIG: Set these to match your environment before running.
+-- Replace MY_DATABASE and MY_WAREHOUSE with your actual names.
+-- ============================================================
+
+USE DATABASE MY_DATABASE;   -- replace with your database name (default: MKC_CUSTOMER_360)
 USE SCHEMA MARTS;
-USE WAREHOUSE MKC_TRANSFORM_WH;
+USE WAREHOUSE MY_WAREHOUSE; -- replace with your warehouse name
 
 -- ─────────────────────────────────────────────
 -- 1. Identity Graph: email-based cross-platform resolution
 -- ─────────────────────────────────────────────
 CREATE OR REPLACE DYNAMIC TABLE INT_CUSTOMER_IDENTITY_GRAPH
     TARGET_LAG = DOWNSTREAM
-    WAREHOUSE = MKC_TRANSFORM_WH
+    WAREHOUSE = MY_WAREHOUSE
     AS
 SELECT
     COALESCE(s.EMAIL, k.EMAIL, g.EMAIL) AS EMAIL,
@@ -40,7 +44,7 @@ FULL OUTER JOIN (SELECT DISTINCT EMAIL, CLIENT_ID FROM STAGING.STG_GTM_ECOMMERCE
 -- ─────────────────────────────────────────────
 CREATE OR REPLACE DYNAMIC TABLE INT_ORDER_SUMMARY
     TARGET_LAG = DOWNSTREAM
-    WAREHOUSE = MKC_TRANSFORM_WH
+    WAREHOUSE = MY_WAREHOUSE
     AS
 SELECT
     o.EMAIL,
@@ -64,7 +68,7 @@ GROUP BY o.EMAIL;
 -- ─────────────────────────────────────────────
 CREATE OR REPLACE DYNAMIC TABLE INT_EMAIL_ENGAGEMENT
     TARGET_LAG = DOWNSTREAM
-    WAREHOUSE = MKC_TRANSFORM_WH
+    WAREHOUSE = MY_WAREHOUSE
     AS
 SELECT
     kp.EMAIL,
@@ -94,7 +98,7 @@ GROUP BY kp.EMAIL, kp.LTV_TIER, kp.ACQUISITION_SOURCE;
 -- ─────────────────────────────────────────────
 CREATE OR REPLACE DYNAMIC TABLE INT_WEB_BEHAVIOR
     TARGET_LAG = DOWNSTREAM
-    WAREHOUSE = MKC_TRANSFORM_WH
+    WAREHOUSE = MY_WAREHOUSE
     AS
 SELECT
     ig.EMAIL,
@@ -121,7 +125,7 @@ GROUP BY ig.EMAIL;
 -- ─────────────────────────────────────────────
 CREATE OR REPLACE DYNAMIC TABLE DIM_CUSTOMER_360
     TARGET_LAG = '1 hour'
-    WAREHOUSE = MKC_TRANSFORM_WH
+    WAREHOUSE = MY_WAREHOUSE
     AS
 SELECT
     ig.EMAIL,
@@ -203,7 +207,7 @@ LEFT JOIN INT_WEB_BEHAVIOR wb ON ig.EMAIL = wb.EMAIL;
 -- ─────────────────────────────────────────────
 CREATE OR REPLACE DYNAMIC TABLE FCT_SOLD_OUT_NAVIGATION
     TARGET_LAG = '1 hour'
-    WAREHOUSE = MKC_TRANSFORM_WH
+    WAREHOUSE = MY_WAREHOUSE
     AS
 WITH sold_out_views AS (
     SELECT

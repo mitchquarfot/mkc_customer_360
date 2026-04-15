@@ -4,9 +4,12 @@
 -- These queries demonstrate the power of the Customer 360 platform.
 -- Run them in sequence during the demo to tell the MKC story.
 -- ============================================================
+-- CONFIG: Set these to match your environment before running.
+-- Replace MY_DATABASE and MY_WAREHOUSE with your actual names.
+-- ============================================================
 
-USE DATABASE MKC_CUSTOMER_360;
-USE WAREHOUSE MKC_TRANSFORM_WH;
+USE DATABASE MY_DATABASE;   -- replace with your database name (default: MKC_CUSTOMER_360)
+USE WAREHOUSE MY_WAREHOUSE; -- replace with your warehouse name
 
 -- ─────────────────────────────────────────────
 -- 1. Data Volume Overview - Show the scale

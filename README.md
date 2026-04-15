@@ -22,7 +22,7 @@ montanaknifecompany.com
     ├── Klaviyo (simulated 75K profiles, 2M events)        │
     └── Google Tag Manager (simulated 5M page views)       │
                                                            ▼
-                                            MKC_CUSTOMER_360 (Snowflake)
+                                              <your_database> (Snowflake)
                                             ├── RAW_SHOPIFY
                                             ├── RAW_KLAVIYO
                                             ├── RAW_GTM
@@ -41,13 +41,46 @@ montanaknifecompany.com
 
 ## Prerequisites
 
-- Snowflake account with a named connection configured (e.g. `DEMO_MQUARFOT`)
+- Snowflake trial account (or any account with Cortex features enabled)
+- A warehouse — any size XS or larger; an XS warehouse is sufficient for the full build
+- A named connection configured in `~/.snowflake/connections.toml` or via SnowSQL
 - Python 3.9+
 - Required packages:
 
 ```bash
 pip install snowflake-connector-python pandas numpy
 ```
+
+---
+
+## Configuration
+
+All scripts are driven by environment variables. Set these before running:
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `SNOWFLAKE_CONNECTION_NAME` | Yes | `my_connection` | Named connection from your Snowflake config |
+| `MKC_DATABASE` | No | `MKC_CUSTOMER_360` | Database name to create |
+| `MKC_WAREHOUSE` | No | `MKC_TRANSFORM_WH` | Warehouse to use for transforms |
+
+The database and all schemas are created automatically by the scripts. You only need a warehouse to already exist.
+
+**Example — create a warehouse and set your env:**
+
+```sql
+-- Run once in Snowflake to create the warehouse
+CREATE WAREHOUSE IF NOT EXISTS MKC_TRANSFORM_WH
+    WAREHOUSE_SIZE = 'XSMALL'
+    AUTO_SUSPEND = 60
+    AUTO_RESUME = TRUE;
+```
+
+```bash
+export SNOWFLAKE_CONNECTION_NAME=my_connection
+export MKC_WAREHOUSE=MKC_TRANSFORM_WH   # or any existing warehouse
+```
+
+For the SQL files, replace the `MY_DATABASE` and `MY_WAREHOUSE` placeholders at the top of each file with your values before running.
 
 ---
 
@@ -58,7 +91,7 @@ pip install snowflake-connector-python pandas numpy
 Fetches the real MKC product catalog from `montanaknifecompany.com/products.json`, generates synthetic customers, orders, Klaviyo events, and GTM web behavior, then loads everything into Snowflake.
 
 ```bash
-SNOWFLAKE_CONNECTION_NAME=DEMO_MQUARFOT python3 generate_data.py
+SNOWFLAKE_CONNECTION_NAME=my_connection python3 generate_data.py
 ```
 
 **What it creates:**
@@ -74,20 +107,17 @@ SNOWFLAKE_CONNECTION_NAME=DEMO_MQUARFOT python3 generate_data.py
 | `RAW_GTM.PAGE_VIEWS` | 5,000,000 page views |
 | `RAW_GTM.ECOMMERCE_EVENTS` | 1,500,000 ecommerce events |
 
-> **Note:** This script takes ~15-20 minutes to run due to data volume. The real product catalog is scraped live from the MKC website on each run.
+> **Note:** This script takes ~15-20 minutes to run. The real product catalog is fetched live from the MKC website on each run.
 
 ---
 
 ### 2. `staging_views.sql` — Create staging views
 
-Lightweight views that normalize raw data with consistent column names and email casing. Run in Snowflake or via SnowSQL.
+Lightweight views that normalize raw data with consistent column names and email casing.
 
-```sql
--- Run in Snowflake UI or SnowSQL
-USE DATABASE MKC_CUSTOMER_360;
-```
+Before running, replace `MY_DATABASE` at the top of the file with your database name.
 
-**Views created (7 total):**
+**Views created (8 total):**
 
 - `STAGING.STG_SHOPIFY_CUSTOMERS`
 - `STAGING.STG_SHOPIFY_ORDERS`
@@ -102,15 +132,11 @@ USE DATABASE MKC_CUSTOMER_360;
 
 ### 3. `dynamic_tables.sql` — Build the Dynamic Table pipeline
 
-Creates 6 chained Dynamic Tables in `MARTS` schema. Intermediate tables use `TARGET_LAG = DOWNSTREAM`; the two final output tables refresh every hour.
+Creates 6 chained Dynamic Tables in the `MARTS` schema. Intermediate tables use `TARGET_LAG = DOWNSTREAM`; the two final output tables refresh every hour.
 
-```sql
--- Run in Snowflake UI or SnowSQL
-USE DATABASE MKC_CUSTOMER_360;
-USE WAREHOUSE MKC_TRANSFORM_WH;
-```
+Before running, replace `MY_DATABASE` and `MY_WAREHOUSE` at the top of the file.
 
-**Pipeline (run in order):**
+**Pipeline (created in order):**
 
 | # | Table | Description | Lag |
 |---|-------|-------------|-----|
@@ -133,40 +159,38 @@ USE WAREHOUSE MKC_TRANSFORM_WH;
 
 ---
 
-### 4. `scrape_mkc_content.py` — Build Cortex Search index
+### 4. `scrape_mkc_content.py` — Build the Cortex Search index
 
-Scrapes the full MKC website (products with descriptions, collections, pages) and loads it into `RAW_CONTENT.WEBSITE_CONTENT`, then creates a Cortex Search Service for natural language search over all site content.
+Scrapes all text content from the MKC website (products with descriptions, collections, pages), loads it into Snowflake, and creates a Cortex Search Service for natural language search over the full catalog.
 
 ```bash
-SNOWFLAKE_CONNECTION_NAME=DEMO_MQUARFOT python3 scrape_mkc_content.py
+SNOWFLAKE_CONNECTION_NAME=my_connection python3 scrape_mkc_content.py
 ```
 
-**What it creates:**
-
-| Object | Detail |
-|--------|--------|
-| `RAW_CONTENT.WEBSITE_CONTENT` | 935 rows (662 product chunks, 255 collections, 18 pages) |
-| `RAW_CONTENT.MKC_SITE_SEARCH` | Cortex Search Service |
-
-After running the script, create the Cortex Search Service in Snowflake:
+After the script loads the data, create the Cortex Search Service in Snowflake (replace `MY_DATABASE` and `MY_WAREHOUSE`):
 
 ```sql
-CREATE OR REPLACE CORTEX SEARCH SERVICE MKC_CUSTOMER_360.RAW_CONTENT.MKC_SITE_SEARCH
+CREATE OR REPLACE CORTEX SEARCH SERVICE MY_DATABASE.RAW_CONTENT.MKC_SITE_SEARCH
     ON BODY_TEXT
     PRIMARY KEY (CONTENT_ID)
     ATTRIBUTES CONTENT_TYPE, CATEGORY, PRODUCT_TYPE, INVENTORY_STATUS
-    WAREHOUSE = MKC_TRANSFORM_WH
+    WAREHOUSE = MY_WAREHOUSE
     TARGET_LAG = '1 day'
 AS (
     SELECT
         CONTENT_ID, CONTENT_TYPE, TITLE, BODY_TEXT, URL,
         CATEGORY, PRODUCT_TYPE, INVENTORY_STATUS, PRICE, TAGS, HANDLE, UPDATED_AT
-    FROM MKC_CUSTOMER_360.RAW_CONTENT.WEBSITE_CONTENT
+    FROM MY_DATABASE.RAW_CONTENT.WEBSITE_CONTENT
     WHERE BODY_TEXT IS NOT NULL AND LENGTH(BODY_TEXT) > 10
 );
 ```
 
-**Filterable attributes:** `CONTENT_TYPE`, `CATEGORY`, `PRODUCT_TYPE`, `INVENTORY_STATUS`
+**What it creates:**
+
+| Object | Rows / Detail |
+|--------|---------------|
+| `RAW_CONTENT.WEBSITE_CONTENT` | 935 rows |
+| `RAW_CONTENT.MKC_SITE_SEARCH` | Cortex Search Service, filterable by `CONTENT_TYPE`, `CATEGORY`, `PRODUCT_TYPE`, `INVENTORY_STATUS` |
 
 ---
 
@@ -174,12 +198,12 @@ AS (
 
 ### `sample_queries.sql` — Narrated demo walkthrough (12 queries)
 
-SQL queries to run live during the demo, designed to tell the MKC story in sequence:
+SQL to run live during the demo, designed to tell the MKC story in sequence. Replace `MY_DATABASE` and `MY_WAREHOUSE` at the top before running.
 
-1. Data volume overview — show the scale
+1. Data volume overview
 2. Platform coverage — identity resolution breakdown
 3. Customer segmentation by value
-4. **The key question: where do people go after sold-out?**
+4. **The key question: where do people go after viewing a sold-out product?**
 5. Drill into a specific sold-out product's next-page navigation
 6. VIP customer deep dive
 7. Geographic distribution (Mountain West focus)
@@ -189,11 +213,11 @@ SQL queries to run live during the demo, designed to tell the MKC story in seque
 11. Dynamic Table pipeline health check
 12. Cross-sell: customers with sold-out views who never purchased
 
-### `verified_queries.sql` — Semantic View verified queries (12 VQRs)
+### `verified_queries.sql` — Cortex Analyst verified queries (12 VQRs)
 
-Pre-tested SQL queries for use as `verified_queries` in a Cortex Analyst Semantic View. All queries are validated against the demo data and cover all four tables in the recommended semantic view schema.
+Pre-tested SQL for use as `verified_queries` in a Cortex Analyst Semantic View. Queries use schema-qualified references (`MARTS.*`, `STAGING.*`) without a hardcoded database prefix — the semantic view resolves physical paths at runtime via its `base_table` definitions.
 
-**Tables covered:** `DIM_CUSTOMER_360`, `FCT_SOLD_OUT_NAVIGATION`, `STG_SHOPIFY_PRODUCTS`, `STG_SHOPIFY_ORDER_LINES`
+Covers all four recommended semantic view tables: `DIM_CUSTOMER_360`, `FCT_SOLD_OUT_NAVIGATION`, `STG_SHOPIFY_PRODUCTS`, `STG_SHOPIFY_ORDER_LINES`.
 
 ---
 
@@ -207,39 +231,38 @@ Pre-tested SQL queries for use as `verified_queries` in a Cortex Analyst Semanti
 | Sold-Out Navigation Analysis | Stacked bar chart of where visitors go after sold-out products; drill into any product |
 | Platform Coverage & Insights | Donut chart of identity resolution, segment bar chart, data volume summary |
 
-**To run locally (for testing):**
+**To run locally:**
 
 ```bash
-SNOWFLAKE_CONNECTION_NAME=DEMO_MQUARFOT streamlit run streamlit_app.py
+SNOWFLAKE_CONNECTION_NAME=my_connection streamlit run streamlit_app.py
 ```
 
 **To deploy to Snowflake:**
 
-Upload `streamlit_app.py` to a Snowflake stage and create a Streamlit app pointing to `MKC_CUSTOMER_360` database.
+Upload `streamlit_app.py` to a Snowflake stage and create a Streamlit app in Snowsight pointing to your database.
 
 ---
 
 ## Key Demo Talking Points
 
-- **Real product data** — 657 products scraped live from montanaknifecompany.com
+- **Real product data** — 657 products fetched live from montanaknifecompany.com at build time
 - **Identity resolution** — email-based cross-platform matching across 3 systems, no third-party CDP required
-- **Dynamic Tables as a pipeline** — 6-table DAG that refreshes automatically, replaces manual exports and ETL scripts
-- **Sold-out navigation** — `FCT_SOLD_OUT_NAVIGATION` directly answers MKC's core question; shows production demand signals and backstop product opportunities
+- **Dynamic Tables as a pipeline** — 6-table DAG that refreshes automatically, replacing manual exports and ETL scripts
+- **Sold-out navigation** — `FCT_SOLD_OUT_NAVIGATION` directly answers MKC's core business question; surfaces production demand signals and backstop product opportunities
 - **Cortex Search** — natural language search over the full product catalog, filterable by category and inventory status
 
 ---
 
 ## Snowflake Objects Summary
 
-| Object | Type | Database | Schema |
-|--------|------|----------|--------|
-| `MKC_TRANSFORM_WH` | Warehouse | — | — |
-| `RAW_SHOPIFY.*` | Tables (8) | MKC_CUSTOMER_360 | RAW_SHOPIFY |
-| `RAW_KLAVIYO.*` | Tables (6) | MKC_CUSTOMER_360 | RAW_KLAVIYO |
-| `RAW_GTM.*` | Tables (2) | MKC_CUSTOMER_360 | RAW_GTM |
-| `RAW_CONTENT.WEBSITE_CONTENT` | Table | MKC_CUSTOMER_360 | RAW_CONTENT |
-| `RAW_CONTENT.MKC_SITE_SEARCH` | Cortex Search Service | MKC_CUSTOMER_360 | RAW_CONTENT |
-| `STAGING.STG_*` | Views (8) | MKC_CUSTOMER_360 | STAGING |
-| `MARTS.INT_*` | Dynamic Tables (4) | MKC_CUSTOMER_360 | MARTS |
-| `MARTS.DIM_CUSTOMER_360` | Dynamic Table | MKC_CUSTOMER_360 | MARTS |
-| `MARTS.FCT_SOLD_OUT_NAVIGATION` | Dynamic Table | MKC_CUSTOMER_360 | MARTS |
+| Object | Type | Schema |
+|--------|------|--------|
+| `RAW_SHOPIFY.*` | Tables (8) | RAW_SHOPIFY |
+| `RAW_KLAVIYO.*` | Tables (6) | RAW_KLAVIYO |
+| `RAW_GTM.*` | Tables (2) | RAW_GTM |
+| `RAW_CONTENT.WEBSITE_CONTENT` | Table | RAW_CONTENT |
+| `RAW_CONTENT.MKC_SITE_SEARCH` | Cortex Search Service | RAW_CONTENT |
+| `STAGING.STG_*` | Views (8) | STAGING |
+| `MARTS.INT_*` | Dynamic Tables (4) | MARTS |
+| `MARTS.DIM_CUSTOMER_360` | Dynamic Table | MARTS |
+| `MARTS.FCT_SOLD_OUT_NAVIGATION` | Dynamic Table | MARTS |

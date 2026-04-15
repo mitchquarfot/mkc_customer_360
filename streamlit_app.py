@@ -7,7 +7,8 @@ try:
     session = get_active_session()
 except:
     from snowflake.snowpark import Session
-    session = Session.builder.config("connection_name", "DEMO_MQUARFOT").create()
+    import os
+    session = Session.builder.config("connection_name", os.getenv("SNOWFLAKE_CONNECTION_NAME") or "my_connection").create()
 
 st.set_page_config(layout="wide", page_title="MKC Customer 360", page_icon=":material/person:")
 
